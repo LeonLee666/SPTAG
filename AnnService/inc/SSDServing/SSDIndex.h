@@ -258,24 +258,6 @@ namespace SPTAG {
                 results.resize(numQueries);
                 stats.resize(numQueries);
 
-                const std::string latencyCsvPath = p_opts.m_indexDirectory + FolderSep + "per_query_latency.csv";
-                std::ofstream latencyCsv(latencyCsvPath);
-                if (!latencyCsv.is_open()) {
-                    SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Failed create latency CSV: %s\n", latencyCsvPath.c_str());
-                    return ErrorCode::FailedCreateFile;
-                }
-                latencyCsv.imbue(std::locale::classic());
-                // Milliseconds for head + SSD search, excluding preparation and subsequent rerank/export.
-                latencyCsv << std::fixed << std::setprecision(6);
-                for (int i = 0; i < numQueries; ++i) {
-                    latencyCsv << stats[i].m_totalLatency << '\n';
-                }
-                latencyCsv.close();
-                if (!latencyCsv) {
-                    SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Failed write latency CSV: %s\n", latencyCsvPath.c_str());
-                    return ErrorCode::DiskIOFail;
-                }
-                SPTAGLIB_LOG(Helper::LogLevel::LL_Info, "Per-query latency saved to %s (%d rows, ms).\n", latencyCsvPath.c_str(), numQueries);
                 if (numQueries == 0) return ErrorCode::Success;
 
                 std::shared_ptr<VectorSet> vectorSet;
@@ -310,6 +292,7 @@ namespace SPTAG {
 
                 float recall = 0, MRR = 0;
                 std::vector<std::set<SizeType>> truth;
+                std::vector<float> perQueryRecall;
                 if (!truthFile.empty())
                 {
                     SPTAGLIB_LOG(Helper::LogLevel::LL_Info, "Start loading TruthFile...\n");
@@ -327,29 +310,32 @@ namespace SPTAG {
                         SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Truth number is larger than query number(%d)!\n", fullQueryCount);
                     }
 
-                    std::vector<float> perQueryRecall;
                     recall = COMMON::TruthSet::CalculateRecall<ValueType>((p_index->GetMemoryIndex()).get(), results, truth, K, truthK, querySet, vectorSet, numQueries, nullptr, false, &MRR, &perQueryRecall);
                     SPTAGLIB_LOG(Helper::LogLevel::LL_Info, "Recall%d@%d: %f MRR@%d: %f\n", truthK, K, recall, K, MRR);
-
-                    const std::string csvPath = p_opts.m_indexDirectory + FolderSep + "per_query_recall.csv";
-                    std::ofstream csv(csvPath);
-                    if (!csv.is_open()) {
-                        SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Failed create recall CSV: %s\n", csvPath.c_str());
-                        return ErrorCode::FailedCreateFile;
-                    }
-                    csv.imbue(std::locale::classic());
-                    // Match DiskANN params/foreach: no header, one recall in [0,1] per query.
-                    csv << std::fixed << std::setprecision(2);
-                    for (int i = 0; i < numQueries; ++i) {
-                        csv << perQueryRecall[i] << '\n';
-                    }
-                    csv.close();
-                    if (!csv) {
-                        SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Failed write recall CSV: %s\n", csvPath.c_str());
-                        return ErrorCode::DiskIOFail;
-                    }
-                    SPTAGLIB_LOG(Helper::LogLevel::LL_Info, "Per-query recall saved to %s (%d rows).\n", csvPath.c_str(), numQueries);
                 }
+
+                const std::string csvPath = p_opts.m_indexDirectory + FolderSep + "per_query_recall_latency.csv";
+                std::ofstream csv(csvPath);
+                if (!csv.is_open()) {
+                    SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Failed create recall/latency CSV: %s\n", csvPath.c_str());
+                    return ErrorCode::FailedCreateFile;
+                }
+                csv.imbue(std::locale::classic());
+                csv << std::fixed;
+                for (int i = 0; i < numQueries; ++i) {
+                    csv << i << ',';
+                    if (!perQueryRecall.empty()) {
+                        csv << std::setprecision(2) << perQueryRecall[i];
+                    }
+                    // Milliseconds for head + SSD search, excluding preparation and subsequent rerank/export.
+                    csv << ',' << std::setprecision(6) << stats[i].m_totalLatency << '\n';
+                }
+                csv.close();
+                if (!csv) {
+                    SPTAGLIB_LOG(Helper::LogLevel::LL_Error, "Failed write recall/latency CSV: %s\n", csvPath.c_str());
+                    return ErrorCode::DiskIOFail;
+                }
+                SPTAGLIB_LOG(Helper::LogLevel::LL_Info, "Per-query recall and latency saved to %s (%d rows, latency in ms).\n", csvPath.c_str(), numQueries);
 
                 SPTAGLIB_LOG(Helper::LogLevel::LL_Info, "\nEx Elements Count:\n");
                 PrintPercentiles<double, SPANN::SearchStats>(stats,
