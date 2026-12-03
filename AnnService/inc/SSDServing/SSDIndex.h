@@ -333,7 +333,7 @@ namespace SPTAG {
                             }
                         }
                         if (!truth[i].empty()) queryRecall /= truth[i].size();
-                        csvFile << queryRecall << ',' << internalResultNum << ',' << stats[i].m_totalLatency << '\n';
+                        csvFile << i << ',' << queryRecall << ',' << internalResultNum << ',' << stats[i].m_totalLatency << '\n';
                     }
                     csvFile.close();
                     if (csvFile.fail()) {
